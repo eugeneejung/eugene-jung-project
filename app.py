@@ -26,6 +26,37 @@ def input_choice(prompt: str, choices: tuple[str, ...]) -> str:
         print(f"다음 중 하나를 입력해 주세요: {', '.join(choices)}")
 
 
+def classify_congestion(percentage: float) -> tuple[str, str]:
+    if percentage < 80:
+        return "여유", "현재 시간대는 이용객이 비교적 적을 것으로 예상됩니다."
+    if percentage < 100:
+        return "보통", "현재 시간대는 일반적인 이용 수준으로 예상됩니다."
+    if percentage < 130:
+        return "혼잡", "현재 시간대는 평균보다 많은 이용객이 예상되므로 여유 시간대 이용을 권장합니다."
+    return "매우 혼잡", "매우 많은 이용객이 예상되므로 이동 시간을 변경하는 것을 권장합니다."
+
+
+def find_alternative_hours(stats: dict, station: str, ride_type: str, current_hour: int) -> list[int]:
+    lookup = stats.get("역별시간대기준", {})
+    alternatives = []
+
+    for hour in range(24):
+        if hour == current_hour:
+            continue
+        reference = lookup.get((station, hour, ride_type))
+        if reference is not None:
+            alternatives.append((hour, float(reference["평균"])))
+
+    if not alternatives:
+        time_averages = stats.get("시간대별평균", {})
+        for hour, average in time_averages.items():
+            if int(hour) != current_hour:
+                alternatives.append((int(hour), float(average)))
+
+    alternatives.sort(key=lambda item: item[1])
+    return [hour for hour, _ in alternatives[:3]]
+
+
 def main():
     model_path = BASE_DIR / "model.joblib"
     if not model_path.exists():
@@ -90,6 +121,8 @@ def main():
     else:
         percentage_of_average = 0.0
 
+    congestion_grade, congestion_message = classify_congestion(percentage_of_average)
+
     print("\n예측 결과")
     print(f"- 연도: {year}년")
     print(f"- 월: {month}월")
@@ -99,6 +132,15 @@ def main():
     print(f"- 예상 이용객 수: 약 {predicted:,.0f}명")
     print(f"- 평균 대비 {percentage_of_average:.1f}%")
     print(f"  기준: {reference_source} ({average_ridership:,.1f}명)")
+    print(f"- 혼잡도: {congestion_grade} ({congestion_message})")
+
+    if congestion_grade in ("혼잡", "매우 혼잡"):
+        alternatives = find_alternative_hours(stats, station, ride_type, hour)
+        if alternatives:
+            alternative_text = ", ".join(f"{item:02d}시" for item in alternatives)
+            print(f"- 대안 시간대: {alternative_text}")
+        else:
+            print("- 대안 시간대 데이터가 부족합니다. 가능하면 인접 시간대나 덜 붐비는 역을 이용해 주세요.")
 
 
 if __name__ == "__main__":
