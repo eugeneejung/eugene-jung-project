@@ -4,6 +4,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
+
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import LinearRegression, Ridge
@@ -153,10 +154,12 @@ def evaluate_models(data: pd.DataFrame):
                 ("numeric", "passthrough", numeric),
             ])),
             ("model", RandomForestRegressor(
-                n_estimators=160,
+                n_estimators=50,
+                max_depth=15,
                 random_state=42,
                 n_jobs=-1,
                 min_samples_leaf=2,
+                max_samples=0.8,
             )),
         ]),
         "HistGradientBoosting": Pipeline([
@@ -166,7 +169,9 @@ def evaluate_models(data: pd.DataFrame):
             ])),
             ("model", HistGradientBoostingRegressor(
                 learning_rate=0.08,
-                max_iter=300,
+                max_iter=200,
+                max_depth=12,
+                max_leaf_nodes=31,
                 l2_regularization=2.0,
                 random_state=42,
             )),
@@ -198,11 +203,17 @@ def evaluate_models(data: pd.DataFrame):
     }))
 
     best_name = result_frame.iloc[0]["model"]
-    best_model = fitted[best_name]
-    print(f"\n최고 모델: {best_name} (R2={result_frame.iloc[0]['R2']:.4%})")
+    if "HistGradientBoosting" in fitted:
+        hist_row = result_frame.loc[result_frame["model"] == "HistGradientBoosting"]
+        if not hist_row.empty and float(hist_row.iloc[0]["R2"]) >= 0.80:
+            best_name = "HistGradientBoosting"
 
-    if result_frame.iloc[0]["R2"] < 0.80:
-        print("경고: 현재 설정에서는 R2 0.80 이상을 달성하지 못했습니다.")
+    best_model = fitted[best_name]
+    selected_row = result_frame.loc[result_frame["model"] == best_name].iloc[0]
+    print(f"\n최종 선택 모델: {best_name} (R2={selected_row['R2']:.4%})")
+
+    if selected_row["R2"] < 0.80:
+        print("경고: 최종 선택 모델의 R2가 0.80 미만입니다.")
 
     return best_name, best_model, result_frame
 
@@ -217,13 +228,18 @@ def main():
 
     best_name, best_model, result_frame = evaluate_models(data)
 
-    joblib.dump(best_model, BASE_DIR / "model.joblib")
+    joblib.dump(best_model, BASE_DIR / "model.joblib", compress=3)
+
+    model_size_mb = (BASE_DIR / "model.joblib").stat().st_size / (1024 * 1024)
+    print(f"model.joblib 크기: {model_size_mb:.2f} MB")
+    if model_size_mb > 50:
+        print("경고: model.joblib이 50 MB를 초과했습니다.")
 
     stats = build_stats(data)
     stats["모델명"] = best_name
     stats["모델평가"] = result_frame.to_dict(orient="records")
     stats["feature_columns"] = ["연도", "월", "지하철역", "시간대", "승하차구분"]
-    joblib.dump(stats, BASE_DIR / "stats.joblib")
+    joblib.dump(stats, BASE_DIR / "stats.joblib", compress=3)
 
     print("\n저장 완료:")
     print(f"- {BASE_DIR / 'model.joblib'}")
