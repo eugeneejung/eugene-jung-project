@@ -40,7 +40,7 @@ def find_alternative_hours(stats: dict, station: str, ride_type: str, current_ho
     lookup = stats.get("역별시간대기준", {})
     alternatives = []
 
-    for hour in range(24):
+    for hour in range(5, 24):
         if hour == current_hour:
             continue
         reference = lookup.get((station, hour, ride_type))
@@ -50,8 +50,9 @@ def find_alternative_hours(stats: dict, station: str, ride_type: str, current_ho
     if not alternatives:
         time_averages = stats.get("시간대별평균", {})
         for hour, average in time_averages.items():
-            if int(hour) != current_hour:
-                alternatives.append((int(hour), float(average)))
+            hour = int(hour)
+            if 5 <= hour <= 23 and hour != current_hour:
+                alternatives.append((hour, float(average)))
 
     alternatives.sort(key=lambda item: item[1])
     return [hour for hour, _ in alternatives[:3]]
